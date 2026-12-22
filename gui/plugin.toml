@@ -1,0 +1,12 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "usage-hud"
+name = "Usage HUD"
+version = "0.1.0"
+contract = "1.22"
+description = "Live per-turn token usage, cost, TPS and TTFT in the composer, timeline and a usage panel."
+entry = "init.ts"
+license = "MIT"
+
+[[stores]]
+name = "lastTurn"
+scope = "session"
