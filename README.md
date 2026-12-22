@@ -22,7 +22,7 @@ Live per-turn token usage, cost, speed and TTFT for **OpenCode Desktop**, shown 
 ### From a local checkout
 
 ```sh
-git clone <your-repo-url> opencode-usage-hud
+git clone https://github.com/WordPress05/opencode-usage-hud.git
 ln -s "$(pwd)/opencode-usage-hud/gui" ~/.config/opencode/plugins/usage-hud
 ```
 
@@ -37,7 +37,7 @@ opencode-desktop --plugin-dir /path/to/opencode-usage-hud/gui
 ### From GitHub (after publishing)
 
 ```sh
-opencode plugin add github:<owner>/opencode-usage-hud
+opencode plugin add github:WordPress05/opencode-usage-hud
 ```
 
 ## Usage
