@@ -6,8 +6,8 @@ Live per-turn token usage, cost, speed and TTFT for **OpenCode Desktop**, shown 
 
 ## Features
 
-- **Composer pill (always visible, live while a turn runs)** — elapsed time, streaming output estimate, live TPS. When idle it shows the last turn: input, output + reasoning, cost.
-- **Click the pill** — popover with the full current/last turn breakdown and a button to open the panel.
+- **Composer pills (always visible, live while a turn runs)** — one pill for the current/last turn (elapsed time, streaming output estimate, live TPS, input/output/cost), and a second pill for the **cumulative session token total** (input + output + reasoning + cache read + cache write).
+- **Click either pill** — popover with the full current/last turn breakdown, session total, and a button to open the panel.
 - **Under every assistant reply** (`session.message.footer`) — a compact persistent line: input, output, cache, cost, steps, and TTFT/TPS when timing is known.
 - **Usage panel** (`/usage` or the command palette) — live turn overview, per-step details, session totals, and **subagents listed separately** (never merged into the turn totals).
 - **Completion toast** — one-line summary when a turn ends (can be disabled).
@@ -44,8 +44,8 @@ opencode plugin add github:<owner>/opencode-usage-hud
 
 | Where | What |
 | --- | --- |
-| Composer pill | `Running 12.4s · out ~640 · 42.5 t/s` while running, `Last turn 12.8s · in 18.2K · out 639 · $0.012` when idle |
-| Pill popover | Click the pill for the full breakdown and **Open usage panel** |
+| Composer pills | `Running 12.4s · out ~640 · 42.5 t/s` while running, `Last turn 12.8s · in 18.2K · out 639 · $0.012` when idle; the second pill shows `Session total 1.24M` |
+| Pill popover | Click a pill for the full breakdown and **Open usage panel** |
 | Timeline footer | One line beneath each assistant turn with exact turn totals |
 | Usage panel | `/usage`, the command palette entry **Usage: open panel**, or the pill popover button |
 | Toast | Turn summary when the turn ends |
@@ -80,6 +80,7 @@ For the local symlink install, `"package": "./plugins/usage-hud"` also works.
 - **TPS** — `(output + reasoning) / decode time`, where decode time is the sum over steps of `completed - firstToken` (or `now - firstToken` for the in-flight step).
 - **Cache hit** — `cache.read / (input + cache.read + cache.write)`.
 - **Subagents** — child sessions are tracked separately and listed in the panel's **Subagents** section. They are **not** included in the current turn's totals.
+- **Session total** — cumulative tokens for this conversation, taken from OpenCode's `session.usage.updated` events and the session resource (`/api/session/<id>`). It sums input + output + reasoning + cache read + cache write across all turns, and **excludes subagent sessions**.
 
 ## Cost
 
@@ -131,7 +132,7 @@ tests/             node:test suites
 
 ## 中文说明
 
-OpenCode Desktop 用量插件：在输入框上方常驻胶囊实时显示本轮耗时、流式输出估算和速度；任务进行中每秒刷新，步骤结束后替换为精确 token；点击胶囊查看明细；每条回复下方常驻一行用量；侧边「用量」面板展示本轮、分步、会话累计，**子代理单独列出，不并入本轮合计**；轮次结束可选弹出 toast。
+OpenCode Desktop 用量插件：输入框上方有两个常驻胶囊——第一个实时显示本轮耗时、流式输出估算和速度（空闲时显示上一轮输入/输出/费用）；第二个显示**当前对话累计 Token**（输入+输出+思考+缓存读+缓存写，不含子代理）。任务进行中每秒刷新，步骤结束后替换为精确 token；点击胶囊查看明细；每条回复下方常驻一行用量；侧边「用量」面板展示本轮、分步、会话累计（含累计 Token 明细），**子代理单独列出，不并入本轮合计**；轮次结束可选弹出 toast。
 
 - 安装：把 `gui` 目录软链到 `~/.config/opencode/plugins/usage-hud`，然后在 **Settings › Extensions › Plugins** 启用；或 `opencode-desktop --plugin-dir ./gui`。
 - 费用：只显示 OpenCode 记录的成本；记录为 0 时，免费模型显示「免费」，其余显示「—」，不做估算、不带价目表。

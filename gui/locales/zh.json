@@ -21,6 +21,8 @@
   "label.agent": "Agent",
   "label.status": "状态",
   "label.session": "会话",
+  "label.sessionTotal": "会话累计",
+  "panel.sessionNote": "不含子代理会话",
   "label.sessionCost": "会话费用（含子代理）",
   "label.context": "上下文（上一步）",
   "unit.tps": "t/s",

@@ -133,6 +133,12 @@ export function addTokens(a: TokenCounts, b: TokenCounts): TokenCounts {
   }
 }
 
+/** Total billed tokens across every bucket (same sum OpenCode's TokenUsage.total uses). */
+export function totalTokens(tokens: TokenCounts | undefined): number {
+  if (!tokens) return 0
+  return tokens.input + tokens.output + tokens.reasoning + tokens.cacheRead + tokens.cacheWrite
+}
+
 function num(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0
 }

@@ -9,6 +9,7 @@ import {
   snapshotTurn,
   summarizeTurn,
   tokensFromApi,
+  totalTokens,
 } from "../gui/usage.ts"
 
 const model = { providerID: "opencode-go", id: "deepseek-v4.1-flash", variant: "high" }
@@ -205,6 +206,14 @@ test("snapshot and restore keep the last turn and agents", () => {
   assert.equal(summary.tokens.input, 7)
   assert.equal(summary.status, "succeeded")
   assert.equal(restored.agents["child-1"].title, "child")
+})
+
+test("totalTokens sums every bucket and tolerates undefined", () => {
+  assert.equal(totalTokens(undefined), 0)
+  assert.equal(
+    totalTokens({ input: 10, output: 5, reasoning: 2, cacheRead: 100, cacheWrite: 3 }),
+    120,
+  )
 })
 
 test("estimateOutputTokens is zero for empty and monotonic", () => {

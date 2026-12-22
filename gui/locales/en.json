@@ -21,6 +21,8 @@
   "label.agent": "Agent",
   "label.status": "Status",
   "label.session": "Session",
+  "label.sessionTotal": "Session total",
+  "panel.sessionNote": "Excludes subagent sessions",
   "label.sessionCost": "Session cost (incl. subagents)",
   "label.context": "Context (last step)",
   "unit.tps": "t/s",

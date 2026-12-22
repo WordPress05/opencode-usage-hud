@@ -7,6 +7,8 @@ import {
   restoreTurn,
   snapshotTurn,
   summarizeTurn,
+  tokensFromApi,
+  totalTokens,
   type AgentState,
   type ModelRef,
   type SavedTurn,
@@ -46,8 +48,10 @@ export default plugin.defineWindow((ctx) => {
   const tickers = new Map<string, TaskHandle>()
   const deltaTimers = new Map<string, TaskHandle>()
   const lastDeltaFire = new Map<string, number>()
+  const totalsInFlight = new Set<string>()
 
   let pill: Contribution | undefined
+  let totalPill: Contribution | undefined
 
   // --- helpers -------------------------------------------------------------
 
@@ -109,6 +113,7 @@ export default plugin.defineWindow((ctx) => {
   function notify(): void {
     changed.Fire()
     pill?.Refresh()
+    totalPill?.Refresh()
   }
 
   function notifyThrottled(sessionID: string): void {
@@ -151,6 +156,38 @@ export default plugin.defineWindow((ctx) => {
     // Store values must be plain data; drop undefined object properties.
     lastTurn.Set(sessionID, JSON.parse(JSON.stringify(snapshot)) as SavedTurn)
   }
+
+  /**
+   * Cumulative session tokens are not part of `Sessions.Get`. The server
+   * exposes them on the session resource, so fetch once for sessions that
+   * predate this plugin instance or were switched to after startup.
+   */
+  function ensureSessionTotals(sessionID: string): void {
+    if (!sessionID || totalsInFlight.has(sessionID)) return
+    const state = getState(sessionID)
+    if (state.sessionTokens) return
+    totalsInFlight.add(sessionID)
+    task.spawn(async () => {
+      try {
+        const res = await Server.RequestAsync<any>("GET", `/api/session/${Server.EncodeUri(sessionID)}`)
+        const body = res?.ok ? (res.json?.data ?? res.json) : undefined
+        if (body && typeof body === "object") {
+          const tokens = tokensFromApi(body.tokens)
+          if (totalTokens(tokens) > 0 || typeof body.cost === "number") {
+            state.sessionTokens = tokens
+            if (typeof body.cost === "number") state.sessionCost = body.cost
+            notify()
+          }
+        }
+      } catch {
+        // Offline or unsupported server: leave the total hidden until usage.updated arrives.
+      } finally {
+        totalsInFlight.delete(sessionID)
+      }
+    })
+  }
+
+
 
   function statusLabel(status: TurnState["status"]): string {
     return t(`status.${status}`)
@@ -326,6 +363,12 @@ export default plugin.defineWindow((ctx) => {
       metricRow(t("label.tps"), `${formatTps(summary.tps)} ${t("unit.tps")}`),
       metricRow(t("label.cost"), costText(summary.cost, paid, costLabels())),
       metricRow(t("label.steps"), String(summary.steps)),
+      ...(totalTokens(state.sessionTokens) > 0
+        ? [
+            ui.divider(),
+            metricRow(t("label.sessionTotal"), formatTokens(totalTokens(state.sessionTokens))),
+          ]
+        : []),
       ui.divider(),
       ui.button({
         text: t("panel.open"),
@@ -454,6 +497,16 @@ export default plugin.defineWindow((ctx) => {
     if (info?.modelId || info?.providerId) {
       sessionRows.push(metricRow(t("label.model"), [info.providerId, info.modelId].filter(Boolean).join("/") || "—"))
     }
+    if (state.sessionTokens && totalTokens(state.sessionTokens) > 0) {
+      const st = state.sessionTokens
+      sessionRows.push(metricRow(t("label.sessionTotal"), formatTokens(totalTokens(st))))
+      sessionRows.push(metricRow(t("label.in"), formatTokens(st.input)))
+      sessionRows.push(metricRow(t("label.outTotal"), formatTokens(st.output + st.reasoning)))
+      sessionRows.push(metricRow(t("label.reasoning"), formatTokens(st.reasoning)))
+      sessionRows.push(metricRow(t("label.cacheRead"), formatTokens(st.cacheRead)))
+      sessionRows.push(metricRow(t("label.cacheWrite"), formatTokens(st.cacheWrite)))
+      sessionRows.push(ui.text(t("panel.sessionNote"), HINT_TEXT))
+    }
     const sessionCost = state.sessionCost ?? info?.cost
     if (sessionCost !== undefined) {
       const sessionPaid = modelPaid(info?.providerId, info?.modelId)
@@ -502,6 +555,19 @@ export default plugin.defineWindow((ctx) => {
       },
       renderMenu: (view, props) =>
         view.Memo(`usage-popover`, `${changed.Version()}:${I18n.Locale().id}`, () => buildPopover(props.sessionId)),
+    })
+
+    totalPill = ctx.AddComposerPill({
+      id: "total",
+      order: 51,
+      show: (props) => {
+        const total = totalTokens(getState(props.sessionId).sessionTokens)
+        if (total <= 0) return undefined
+        const label = `${t("label.sessionTotal")} ${formatTokens(total)}`
+        return { label, icon: "status", title: label }
+      },
+      renderMenu: (view, props) =>
+        view.Memo(`usage-popover-total`, `${changed.Version()}:${I18n.Locale().id}`, () => buildPopover(props.sessionId)),
     })
   }
 
@@ -656,8 +722,19 @@ export default plugin.defineWindow((ctx) => {
     }
   })
 
-  Sessions.Changed.Connect(() => changed.Fire())
+  Sessions.Changed.Connect(() => {
+    const routed = Sessions.Routed()
+    if (routed) ensureSessionTotals(routed.id)
+    changed.Fire()
+  })
+  Sessions.RoutedChanged.Connect((session) => {
+    if (session) ensureSessionTotals(session.id)
+    changed.Fire()
+  })
   I18n.Changed.Connect(() => changed.Fire())
+
+  const initiallyRouted = Sessions.Routed()
+  if (initiallyRouted) ensureSessionTotals(initiallyRouted.id)
 
   ctx.Disposing.Connect(() => {
     for (const handle of tickers.values()) handle.cancel()
