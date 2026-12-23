@@ -26,6 +26,8 @@
   "label.sessionCost": "会话费用（含子代理）",
   "label.context": "上下文（上一步）",
   "unit.tps": "t/s",
+  "meta.duration.seconds": "{{count}} 秒",
+  "meta.duration.minutesSeconds": "{{minutes}} 分钟 {{seconds}} 秒",
   "status.running": "运行中",
   "status.succeeded": "完成",
   "status.failed": "失败",

@@ -18,6 +18,7 @@ import {
   type TurnSummary,
 } from "./usage.ts"
 import { formatDurationMs, formatElapsed, formatPercent, formatTokens, formatTps } from "./format.ts"
+import { capitalizeVariant, nativeTurnMeta, type NativeMessage } from "./native.ts"
 import { costText } from "./pricing.ts"
 
 const LABEL_TEXT = Object.freeze({ size: 12, color: "text-weak" as const })
@@ -36,7 +37,8 @@ export default plugin.defineWindow((ctx) => {
 
   const options = ctx.options as Record<string, unknown>
   const enableToast = options.toast !== false
-  const enablePill = options.pill !== false
+  const enableTurnPill = options.turnPill === true
+  const enableTotalPill = options.pill !== false
 
   const changed = ctx.CreateSignal()
   const lastTurn = Store.SessionValue<SavedTurn | null>("lastTurn", null)
@@ -49,6 +51,19 @@ export default plugin.defineWindow((ctx) => {
   const deltaTimers = new Map<string, TaskHandle>()
   const lastDeltaFire = new Map<string, number>()
   const totalsInFlight = new Set<string>()
+
+  interface MessagePage {
+    data?: NativeMessage[]
+    cursor?: { next?: string }
+  }
+  interface HistoryState {
+    messages: NativeMessage[]
+    loadedAll: boolean
+    loading: boolean
+    version: number
+  }
+  const histories = new Map<string, HistoryState>()
+  let modelsVersion = 0
 
   let pill: Contribution | undefined
   let totalPill: Contribution | undefined
@@ -104,6 +119,81 @@ export default plugin.defineWindow((ctx) => {
     } catch {
       return undefined
     }
+  }
+
+  function modelDisplayName(providerID?: string, modelID?: string): string {
+    if (!modelID) return ""
+    if (providerID) {
+      try {
+        const name = Models.Get(providerID, modelID)?.modelName
+        if (name) return name
+      } catch {
+        // Fall through to the model id when the catalog has no display name.
+      }
+    }
+    return modelID
+  }
+
+  function nativeDuration(seconds: number): string {
+    if (seconds < 60) return t("meta.duration.seconds", { count: seconds })
+    return t("meta.duration.minutesSeconds", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 })
+  }
+
+  function mergeHistoryPage(state: HistoryState, page: NativeMessage[]): void {
+    if (!page.length) return
+    const known = new Set(state.messages.map((message) => message?.id))
+    const fresh = page
+      .slice()
+      .reverse()
+      .filter((message) => message && !known.has(message.id))
+    if (!fresh.length) return
+    state.messages = [...fresh, ...state.messages]
+  }
+
+  /**
+   * Loads the session's message history in pages until `targetId` is found (or
+   * history ends), so each reply footer can mirror the native model/duration/tps
+   * line. The plugin API's footer slot only carries aggregate token counts.
+   */
+  function ensureHistory(sessionID: string, targetId: string): void {
+    if (!sessionID || !targetId) return
+    let state = histories.get(sessionID)
+    if (!state) {
+      state = { messages: [], loadedAll: false, loading: false, version: 0 }
+      histories.set(sessionID, state)
+    }
+    if (state.messages.some((message) => message?.id === targetId) || state.loadedAll || state.loading) return
+    state.loading = true
+    const current = state
+    task.spawn(async () => {
+      try {
+        let path = `/api/session/${Server.EncodeUri(sessionID)}/message?limit=200&order=desc`
+        while (true) {
+          const res = await Server.RequestAsync<MessagePage>("GET", path)
+          const body = res?.ok ? res.json : undefined
+          const page = Array.isArray(body?.data) ? body.data : Array.isArray(body as any) ? (body as any) : []
+          mergeHistoryPage(current, page)
+          current.version++
+          changed.Fire()
+          if (current.messages.some((message) => message?.id === targetId)) break
+          const next = body?.cursor?.next
+          if (!next) {
+            current.loadedAll = true
+            break
+          }
+          path = `/api/session/${Server.EncodeUri(sessionID)}/message?limit=200&cursor=${encodeURIComponent(next)}`
+        }
+      } catch {
+        // Leave history incomplete; the next render retries.
+      } finally {
+        current.loading = false
+        changed.Fire()
+      }
+    })
+  }
+
+  function resetHistory(sessionID: string): void {
+    if (histories.delete(sessionID)) changed.Fire()
   }
 
   function paidForSummary(summary: TurnSummary): boolean | undefined {
@@ -535,7 +625,7 @@ export default plugin.defineWindow((ctx) => {
 
   // --- contributions -------------------------------------------------------
 
-  if (enablePill) {
+  if (enableTurnPill) {
     pill = ctx.AddComposerPill({
       id: "live",
       order: 50,
@@ -556,7 +646,9 @@ export default plugin.defineWindow((ctx) => {
       renderMenu: (view, props) =>
         view.Memo(`usage-popover`, `${changed.Version()}:${I18n.Locale().id}`, () => buildPopover(props.sessionId)),
     })
+  }
 
+  if (enableTotalPill) {
     totalPill = ctx.AddComposerPill({
       id: "total",
       order: 51,
@@ -576,46 +668,29 @@ export default plugin.defineWindow((ctx) => {
     at: "session.message.footer",
     order: 50,
     render: (view, props) => {
-      const input = props.inputTokens ?? 0
-      const output = props.outputTokens ?? 0
-      const reasoning = props.reasoningTokens ?? 0
-      const cacheRead = props.cacheReadTokens ?? 0
-      const cacheWrite = props.cacheWriteTokens ?? 0
-      const cost = props.cost ?? 0
-      const steps = props.steps ?? 0
-      const total = input + output + reasoning + cacheRead + cacheWrite
-      if (steps === 0 && total === 0 && cost === 0) return null
-
-      const paid = modelPaid(props.provider, props.model)
       const state = getState(props.sessionId)
       const turn = state.turn
       const matchingStep = turn?.steps.find((step) => step.id === props.messageId)
-      let timing = ""
-      if (matchingStep && matchingStep.firstToken !== undefined) {
-        const end = matchingStep.completed
-        const decode = end !== undefined ? Math.max(0, end - matchingStep.firstToken) : 0
-        const outTokens = output + reasoning
-        const tps = decode > 0 ? outTokens / (decode / 1000) : 0
-        timing = ` · TTFT ${formatDurationMs(Math.max(0, matchingStep.firstToken - matchingStep.started))} · ${formatTps(tps)} ${t("unit.tps")}`
-      }
 
-      const parts = [
-        `in ${formatTokens(input)}`,
-        `out ${formatTokens(output + reasoning)}`,
-        `cache ${formatTokens(cacheRead)}`,
-        costText(cost, paid, costLabels()),
-        `${steps} ${t("label.steps")}`,
-      ]
-      const line = parts.join(" · ") + timing
-      const running = props.completed === false
+      ensureHistory(props.sessionId, props.messageId)
+      const history = histories.get(props.sessionId)
+      const native = history ? nativeTurnMeta(history.messages, props.messageId) : undefined
+      const variant = native?.variant ?? matchingStep?.model?.variant
+      const metaParts: string[] = []
+      const name = modelDisplayName(props.provider, props.model)
+      if (name) {
+        const variantLabel = capitalizeVariant(variant)
+        metaParts.push(variantLabel ? `${name} ${variantLabel}` : name)
+      }
+      if (native?.durationSeconds !== undefined) metaParts.push(nativeDuration(native.durationSeconds))
+      if (native?.tps !== undefined && native.tps > 0) metaParts.push(`${native.tps.toFixed(1)} tok/s`)
+      const metaLine = metaParts.join(" · ")
+      if (!metaLine) return null
+
       return view.Memo(
         `turn-footer`,
-        `${changed.Version()}:${props.messageId}:${input}:${output}:${reasoning}:${cacheRead}:${cacheWrite}:${cost}:${steps}:${props.completed}:${I18n.Locale().id}`,
-        () =>
-          ui.row({ w: "full", align: "center", gap: 8, wrap: true, py: 2 }, [
-            ...(running ? [ui.badge({ text: t("status.running"), variant: "accent" })] : []),
-            ui.text(line, { size: 11, color: "text-weaker", tabular: true }),
-          ]),
+        `${changed.Version()}:${props.messageId}:${props.model}:${props.provider}:${history?.version ?? 0}:${modelsVersion}:${I18n.Locale().id}`,
+        () => ui.text(metaLine, { size: 11, color: "text-weaker", tabular: true }),
       )
     },
   })
@@ -700,9 +775,13 @@ export default plugin.defineWindow((ctx) => {
       return
     }
 
-    if (effect.started) ensureTicker(sessionID)
+    if (effect.started) {
+      resetHistory(sessionID)
+      ensureTicker(sessionID)
+    }
 
     if (effect.completed) {
+      resetHistory(sessionID)
       stopTicker(sessionID)
       persist(sessionID)
       const info = sessionInfo(sessionID)
@@ -722,6 +801,10 @@ export default plugin.defineWindow((ctx) => {
     }
   })
 
+  Models.Changed.Connect(() => {
+    modelsVersion++
+    changed.Fire()
+  })
   Sessions.Changed.Connect(() => {
     const routed = Sessions.Routed()
     if (routed) ensureSessionTotals(routed.id)

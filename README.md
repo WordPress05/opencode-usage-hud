@@ -6,9 +6,9 @@ Live per-turn token usage, cost, speed and TTFT for **OpenCode Desktop**, shown 
 
 ## Features
 
-- **Composer pills (always visible, live while a turn runs)** — one pill for the current/last turn (elapsed time, streaming output estimate, live TPS, input/output/cost), and a second pill for the **cumulative session token total** (input + output + reasoning + cache read + cache write).
-- **Click either pill** — popover with the full current/last turn breakdown, session total, and a button to open the panel.
-- **Under every assistant reply** (`session.message.footer`) — a compact persistent line: input, output, cache, cost, steps, and TTFT/TPS when timing is known.
+- **Composer pill (always visible)** — the **cumulative session token total** pill (input + output + reasoning + cache read + cache write). The optional current/last-turn pill (elapsed time, streaming output estimate, live TPS, input/output/cost) is off by default.
+- **Click the pill** — popover with the full current/last turn breakdown, session total, and a button to open the panel.
+- **Under every assistant reply** (`session.message.footer`) — one compact persistent line mirroring OpenCode's native reply footer (**model · variant · duration · tok/s**) without needing to hover. Detailed turn metrics live in the usage panel and popover.
 - **Usage panel** (`/usage` or the command palette) — live turn overview, per-step details, session totals, and **subagents listed separately** (never merged into the turn totals).
 - **Completion toast** — one-line summary when a turn ends (can be disabled).
 
@@ -44,9 +44,9 @@ opencode plugin add github:WordPress05/opencode-usage-hud
 
 | Where | What |
 | --- | --- |
-| Composer pills | `Running 12.4s · out ~640 · 42.5 t/s` while running, `Last turn 12.8s · in 18.2K · out 639 · $0.012` when idle; the second pill shows `Session total 1.24M` |
+| Composer pill | `Session total 1.24M` by default; set `turnPill: true` to also show `Running 12.4s · out ~640 · 42.5 t/s` while running and `Last turn 12.8s · in 18.2K · out 639 · $0.012` when idle |
 | Pill popover | Click a pill for the full breakdown and **Open usage panel** |
-| Timeline footer | One line beneath each assistant turn with exact turn totals |
+| Timeline footer | Persistent native-style meta line (`Model · Variant · duration · tok/s`) |
 | Usage panel | `/usage`, the command palette entry **Usage: open panel**, or the pill popover button |
 | Toast | Turn summary when the turn ends |
 
@@ -60,8 +60,9 @@ Add an object entry to `plugins` in `~/.config/opencode/opencode.json(c)`:
     {
       "package": "opencode-usage-hud",
       "options": {
-        "toast": true, // show the completion toast (default true)
-        "pill": true,  // show the composer pill (default true)
+        "toast": true,    // show the completion toast (default true)
+        "pill": true,     // show the session-total pill (default true)
+        "turnPill": false, // also show the live/last-turn pill (default false)
       },
     },
   ],

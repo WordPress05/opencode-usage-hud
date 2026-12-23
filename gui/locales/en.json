@@ -26,6 +26,8 @@
   "label.sessionCost": "Session cost (incl. subagents)",
   "label.context": "Context (last step)",
   "unit.tps": "t/s",
+  "meta.duration.seconds": "{{count}}s",
+  "meta.duration.minutesSeconds": "{{minutes}}m {{seconds}}s",
   "status.running": "Running",
   "status.succeeded": "Done",
   "status.failed": "Failed",
