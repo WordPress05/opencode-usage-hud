@@ -6,6 +6,8 @@
  * touches host APIs, so it runs under `node --test` unchanged.
  */
 
+import { numberOrZero } from "./util.ts"
+
 export interface TokenCounts {
   input: number
   output: number
@@ -139,20 +141,16 @@ export function totalTokens(tokens: TokenCounts | undefined): number {
   return tokens.input + tokens.output + tokens.reasoning + tokens.cacheRead + tokens.cacheWrite
 }
 
-function num(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0
-}
-
 /** Accepts both OpenCode's `{ cache: { read, write } }` and camelCase `{ cacheRead, cacheWrite }`. */
 export function tokensFromApi(raw: unknown): TokenCounts {
   const value = (raw ?? {}) as Record<string, any>
   const cache = (value.cache ?? {}) as Record<string, any>
   return {
-    input: num(value.input),
-    output: num(value.output),
-    reasoning: num(value.reasoning),
-    cacheRead: num(value.cacheRead ?? cache.read),
-    cacheWrite: num(value.cacheWrite ?? cache.write),
+    input: numberOrZero(value.input),
+    output: numberOrZero(value.output),
+    reasoning: numberOrZero(value.reasoning),
+    cacheRead: numberOrZero(value.cacheRead ?? cache.read),
+    cacheWrite: numberOrZero(value.cacheWrite ?? cache.write),
   }
 }
 
@@ -244,7 +242,7 @@ function finalizeTurn(turn: TurnState, status: TurnStatus, at: number, error?: s
  */
 function finalizeStep(turn: TurnState, step: StepState, data: Record<string, any>, at: number, failed: boolean): void {
   const tokens = tokensFromApi(data.tokens)
-  const cost = num(data.cost)
+  const cost = numberOrZero(data.cost)
   step.tokens = tokens
   step.cost = cost
   step.ended = true
@@ -285,7 +283,7 @@ export function handleSessionEvent(
       const turn = ensureTurn(state, at)
       const id = typeof data.assistantMessageID === "string" ? data.assistantMessageID : undefined
       const step = ensureStep(turn, id, at)
-      step.started = num(data.started) || at
+      step.started = numberOrZero(data.started) || at
       step.model = normalizeModel(data.model) ?? step.model
       step.agent = typeof data.agent === "string" ? data.agent : step.agent
       turn.activeStepID = step.id
@@ -354,7 +352,7 @@ export function handleSessionEvent(
     }
 
     case "session.usage.updated": {
-      state.sessionCost = num(data.cost)
+      state.sessionCost = numberOrZero(data.cost)
       state.sessionTokens = tokensFromApi(data.tokens)
       return { changed: true }
     }

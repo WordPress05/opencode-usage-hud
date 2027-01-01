@@ -4,6 +4,8 @@
  * plugin can keep it visible under every reply.
  */
 
+import { numberOrZero } from "./util.ts"
+
 export interface NativeMessageTime {
   created?: number
   completed?: number
@@ -43,10 +45,6 @@ export interface NativeTurnMeta {
 }
 
 const MAX_DECODE_TOKENS_PER_SECOND = 3_000
-
-function numberOrZero(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0
-}
 
 function hiddenReasoning(message: NativeMessage, reasoning: number): boolean {
   if (reasoning <= 0) return false
