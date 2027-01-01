@@ -743,7 +743,13 @@ export default plugin.defineWindow((ctx) => {
     return Date.now()
   }
 
-  Server.OnEvent("session.", { allServers: true }).Connect((event) => {
+  // The GUI host refuses cross-server event subscriptions for remote plugins
+  // (web client talking to a remote server): "Remote plugin cannot subscribe to
+  // events from another server". Try the wide subscription first — desktop and
+  // multi-server clients allow it — and degrade to the plugin's own server when
+  // the host refuses, so the plugin still loads in remote topologies. Sessions
+  // living on other servers then simply stay untracked. See issue #1.
+  const onSessionEvent = (event: ServerEvent) => {
     const type = event.type
     if (!type || !type.startsWith("session.")) return
     const payload = payloadOf(event)
@@ -799,7 +805,14 @@ export default plugin.defineWindow((ctx) => {
     } else {
       notify()
     }
-  })
+  }
+
+  try {
+    Server.OnEvent("session.", { allServers: true }).Connect(onSessionEvent)
+  } catch {
+    console.warn("usage-hud: cross-server event subscription refused (remote plugin); tracking the own server only")
+    Server.OnEvent("session.").Connect(onSessionEvent)
+  }
 
   Models.Changed.Connect(() => {
     modelsVersion++
