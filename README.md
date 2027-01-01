@@ -97,7 +97,7 @@ Session cost in the panel comes from OpenCode and includes subagent sessions, as
 
 ## Limitations
 
-- Desktop only. It does not add a TUI part for `opencode` in the terminal.
+- GUI only: Desktop app and web client; there is no TUI part for `opencode` in the terminal. When the plugin is loaded remotely (web client against a server), it tracks only its own server's sessions.
 - Live output tokens are estimates until the step ends.
 - The GUI plugin API is experimental; verify on your OpenCode Desktop version.
 
@@ -137,7 +137,7 @@ OpenCode Desktop 用量插件：输入框上方有两个常驻胶囊——第一
 
 - 安装：把 `gui` 目录软链到 `~/.config/opencode/plugins/usage-hud`，然后在 **Settings › Extensions › Plugins** 启用；或 `opencode-desktop --plugin-dir ./gui`。
 - 费用：只显示 OpenCode 记录的成本；记录为 0 时，免费模型显示「免费」，其余显示「—」，不做估算、不带价目表。
-- 限制：仅 Desktop；流式期间输出 token 为估算值；GUI 插件 API 仍属实验性。
+- 限制：仅图形界面（桌面应用与网页客户端），终端 TUI 无对应实现；网页客户端远程加载时仅跟踪本服务器的会话；流式期间输出 token 为估算值；GUI 插件 API 仍属实验性。
 
 ## License
 
