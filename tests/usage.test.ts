@@ -221,3 +221,36 @@ test("estimateOutputTokens is zero for empty and monotonic", () => {
   assert.ok(estimateOutputTokens(100) > 0)
   assert.ok(estimateOutputTokens(200) > estimateOutputTokens(100))
 })
+
+test("step.streamed marks the first token; without a step it is a no-op", () => {
+  const orphan = createSessionState("s8")
+  const noStep = handleSessionEvent(orphan, "session.step.streamed", { sessionID: "s8", assistantMessageID: "m1" }, 500)
+  assert.equal(noStep.changed, false)
+
+  const state = createSessionState("s9")
+  started(state, 0)
+  stepStarted(state, "m1", 0)
+  const effect = handleSessionEvent(state, "session.step.streamed", { sessionID: "s9", assistantMessageID: "m1" }, 250)
+  assert.equal(effect.changed, true)
+  const summary = summarizeTurn(state.turn!, 1000)
+  assert.equal(summary.ttftMs, 250)
+})
+
+test("step.started re-entry updates the existing step instead of adding one", () => {
+  const state = createSessionState("s10")
+  started(state, 0)
+  stepStarted(state, "m1", 0)
+  const again = handleSessionEvent(
+    state,
+    "session.step.started",
+    { sessionID: "s10", assistantMessageID: "m1", started: 500, agent: "orchestrator", model: { providerID: "strata", id: "other-model" } },
+    600,
+  )
+  assert.equal(again.changed, true)
+  const turn = state.turn!
+  assert.equal(turn.steps.length, 1)
+  assert.equal(turn.steps[0].started, 500)
+  assert.equal(turn.steps[0].agent, "orchestrator")
+  assert.equal(turn.steps[0].model?.id, "other-model")
+  assert.equal(turn.activeStepID, "m1")
+})
