@@ -26,6 +26,9 @@ const VALUE_TEXT = Object.freeze({ size: 12, color: "text-base" as const, mono: 
 const SECTION_TITLE = Object.freeze({ size: 12, color: "text-strong" as const, weight: "semibold" as const })
 const HINT_TEXT = Object.freeze({ size: 11, color: "text-weaker" as const })
 
+/** Millisecond-epoch sanity bound: a candidate timestamp below this cannot be a real epoch-ms value. */
+const EPOCH_MS_MIN = 1_000_000_000_000
+
 export default plugin.defineWindow((ctx) => {
   const Server = ctx.GetService("Server")
   const Sessions = ctx.GetService("Sessions")
@@ -738,7 +741,7 @@ export default plugin.defineWindow((ctx) => {
     const raw = event.data as any
     const candidates = [(event as any).created, raw?.created, payload?.time, payload?.created]
     for (const value of candidates) {
-      if (typeof value === "number" && value > 1_000_000_000_000) return value
+      if (typeof value === "number" && value > EPOCH_MS_MIN) return value
     }
     return Date.now()
   }
