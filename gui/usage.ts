@@ -6,6 +6,8 @@
  * touches host APIs, so it runs under `node --test` unchanged.
  */
 
+import { numberOrZero } from "./util.ts"
+
 export interface TokenCounts {
   input: number
   output: number
@@ -139,20 +141,16 @@ export function totalTokens(tokens: TokenCounts | undefined): number {
   return tokens.input + tokens.output + tokens.reasoning + tokens.cacheRead + tokens.cacheWrite
 }
 
-function num(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0
-}
-
 /** Accepts both OpenCode's `{ cache: { read, write } }` and camelCase `{ cacheRead, cacheWrite }`. */
 export function tokensFromApi(raw: unknown): TokenCounts {
   const value = (raw ?? {}) as Record<string, any>
   const cache = (value.cache ?? {}) as Record<string, any>
   return {
-    input: num(value.input),
-    output: num(value.output),
-    reasoning: num(value.reasoning),
-    cacheRead: num(value.cacheRead ?? cache.read),
-    cacheWrite: num(value.cacheWrite ?? cache.write),
+    input: numberOrZero(value.input),
+    output: numberOrZero(value.output),
+    reasoning: numberOrZero(value.reasoning),
+    cacheRead: numberOrZero(value.cacheRead ?? cache.read),
+    cacheWrite: numberOrZero(value.cacheWrite ?? cache.write),
   }
 }
 
@@ -237,6 +235,30 @@ function finalizeTurn(turn: TurnState, status: TurnStatus, at: number, error?: s
 }
 
 /**
+ * Shared tail of `session.step.ended` and `session.step.failed`: record the
+ * provider's final counts on the step, fold them into the turn totals, and
+ * deactivate the step. A failed step is marked as failed instead of recording
+ * a finish reason.
+ */
+function finalizeStep(turn: TurnState, step: StepState, data: Record<string, any>, at: number, failed: boolean): void {
+  const tokens = tokensFromApi(data.tokens)
+  const cost = numberOrZero(data.cost)
+  step.tokens = tokens
+  step.cost = cost
+  step.ended = true
+  step.completed = at
+  step.estimatedOutput = 0
+  if (failed) {
+    step.failed = true
+  } else if (typeof data.finish === "string") {
+    step.finish = data.finish
+  }
+  turn.tokens = addTokens(turn.tokens, tokens)
+  turn.cost += cost
+  if (turn.activeStepID === step.id) turn.activeStepID = undefined
+}
+
+/**
  * Apply one normalized server event to a session state. `payload` is the
  * event's `data` object (the inner payload with `sessionID`).
  */
@@ -260,28 +282,11 @@ export function handleSessionEvent(
     case "session.step.started": {
       const turn = ensureTurn(state, at)
       const id = typeof data.assistantMessageID === "string" ? data.assistantMessageID : undefined
-      const existing = id ? turn.steps.find((step) => step.id === id) : undefined
-      if (existing) {
-        existing.started = num(data.started) || at
-        existing.model = normalizeModel(data.model) ?? existing.model
-        existing.agent = typeof data.agent === "string" ? data.agent : existing.agent
-        turn.activeStepID = existing.id
-      } else {
-        const step: StepState = {
-          id: id ?? `step-${turn.steps.length + 1}`,
-          index: turn.steps.length + 1,
-          started: num(data.started) || at,
-          model: normalizeModel(data.model),
-          agent: typeof data.agent === "string" ? data.agent : undefined,
-          tokens: emptyTokens(),
-          cost: 0,
-          streamedChars: 0,
-          estimatedOutput: 0,
-          ended: false,
-        }
-        turn.steps.push(step)
-        turn.activeStepID = step.id
-      }
+      const step = ensureStep(turn, id, at)
+      step.started = numberOrZero(data.started) || at
+      step.model = normalizeModel(data.model) ?? step.model
+      step.agent = typeof data.agent === "string" ? data.agent : step.agent
+      turn.activeStepID = step.id
       return { changed: true }
     }
 
@@ -315,34 +320,14 @@ export function handleSessionEvent(
     case "session.step.ended": {
       const turn = ensureTurn(state, at)
       const step = ensureStep(turn, typeof data.assistantMessageID === "string" ? data.assistantMessageID : undefined, at)
-      const tokens = tokensFromApi(data.tokens)
-      const cost = num(data.cost)
-      step.tokens = tokens
-      step.cost = cost
-      step.ended = true
-      step.completed = at
-      step.estimatedOutput = 0
-      if (typeof data.finish === "string") step.finish = data.finish
-      turn.tokens = addTokens(turn.tokens, tokens)
-      turn.cost += cost
-      if (turn.activeStepID === step.id) turn.activeStepID = undefined
+      finalizeStep(turn, step, data, at, false)
       return { changed: true }
     }
 
     case "session.step.failed": {
       const turn = ensureTurn(state, at)
       const step = ensureStep(turn, typeof data.assistantMessageID === "string" ? data.assistantMessageID : undefined, at)
-      const tokens = tokensFromApi(data.tokens)
-      const cost = num(data.cost)
-      step.tokens = tokens
-      step.cost = cost
-      step.ended = true
-      step.failed = true
-      step.completed = at
-      step.estimatedOutput = 0
-      turn.tokens = addTokens(turn.tokens, tokens)
-      turn.cost += cost
-      if (turn.activeStepID === step.id) turn.activeStepID = undefined
+      finalizeStep(turn, step, data, at, true)
       return { changed: true }
     }
 
@@ -367,7 +352,7 @@ export function handleSessionEvent(
     }
 
     case "session.usage.updated": {
-      state.sessionCost = num(data.cost)
+      state.sessionCost = numberOrZero(data.cost)
       state.sessionTokens = tokensFromApi(data.tokens)
       return { changed: true }
     }
